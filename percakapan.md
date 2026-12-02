@@ -1,7 +1,7 @@
 # DOKUMEN PERCAKAPAN & PRD (PROJECT REQUIREMENTS DOCUMENT)
 **Proyek:** Galeri Karya Komputer - Dashboard V20  
-**Lokasi Folder:** `d:\kirimtugaskomputer`  
-**Waktu Penyimpanan:** 27 November 2026, 00:05 WIB  
+**Lokasi Folder:** `d:\WEB APLIKASI SAYA\kirimtugaskomputer`  
+**Waktu Penyimpanan:** 2 Desember 2026, 13:44 WIB  
 **Status Sesi:** Jeda Istirahat (Akan dilanjutkan kembali kapan saja saat pengguna mengetik **"lanjut"** atau memberikan instruksi baru)
 
 ---
@@ -2229,3 +2229,33 @@
 4. **Verifikasi:**
    * `npm run build` sukses 100% tanpa error (Exit code 0, 10.54s).
    * File yang dihapus guru kini hilang permanen baik di halaman guru maupun di halaman siswa, serta tidak akan memicu pop-up penyelamat lagi.
+
+---
+
+## 67. Catatan Pembaruan (Update Tanggal 2 Des 2026, 13:44 WIB) — Project Khusus Anak Les Selalu Muncul Hingga Ditutup Guru & Folder Khusus / Les di Galeri Guru
+1. **Permintaan Pengguna:**
+   * Project khusus anak les (target siswa tertentu, misalnya Naraya Shaqueela Tanzil & Aleyna Darwinda Aninditya) harus **selalu muncul** di halaman siswa yang dipilih meskipun siswa tersebut sudah mengunggah karya sebelumnya, sehingga anak les dapat terus mengunggah tugas ke folder/project les yang sama.
+   * Project les tersebut baru hilang dari halaman siswa jika guru menutup project (`status: 'selesai'`), dan **tidak boleh terlihat** oleh anak-anak lain (termasuk teman sekelas di 5A/5B).
+2. **Penyebab Masalah (*Root Cause Analysis*):**
+   * **Filter Sekali Kumpul di Halaman Siswa:** Pada [StudentUpload.jsx](file:///d:/WEB%20APLIKASI%20SAYA/kirimtugaskomputer/src/components/student/StudentUpload.jsx) (`availableProjects`) dan [StudentDashboard.jsx](file:///d:/WEB%20APLIKASI%20SAYA/kirimtugaskomputer/src/components/student/StudentDashboard.jsx) (`pendingProjects`), seluruh project (termasuk project les) disaring keluar begitu siswa memiliki >= 1 submission untuk `projectId` tersebut, menyebabkan muncul layar *"Semua Tugas Sudah Dikumpul!"*.
+   * **Bug Deskripsi di Dashboard Siswa:** `StudentDashboard.jsx` membaca `proj.description`, padahal field yang tersimpan dari form guru dan Supabase adalah `proj.desc`.
+   * **Deduplikasi Pasangan `(studentId, projectId)` & Cache Lokal Project:** Di [DataContext.jsx](file:///d:/WEB%20APLIKASI%20SAYA/kirimtugaskomputer/src/context/DataContext.jsx), `computePendingLocal` dan pembersihan `localStorage` sebelumnya memperlakukan satu `(studentId, projectId)` hanya untuk satu karya, serta `galeri_local_projects` selalu menyimpan salinan lokal meskipun penulisan ke Supabase berhasil.
+   * **Tracking & Folder Les di Panel Guru:** [TeacherGallery.jsx](file:///d:/WEB%20APLIKASI%20SAYA/kirimtugaskomputer/src/components/teacher/TeacherGallery.jsx) belum memiliki tab folder khusus Les, dan panel *"Belum Kumpul"* serta [TeacherDashboard.jsx](file:///d:/WEB%20APLIKASI%20SAYA/kirimtugaskomputer/src/components/teacher/TeacherDashboard.jsx) belum memperhitungkan upload berulang maupun target khusus anak les secara akurat.
+3. **Solusi & Implementasi:**
+   * **Helper Target & Status Les ([helpers.js](file:///d:/WEB%20APLIKASI%20SAYA/kirimtugaskomputer/src/utils/helpers.js)):**
+     - Menambahkan `isLesProject(project)` dan menyempurnakan `getProjectTargetStudents(project)` agar mengekstrak ID siswa target secara bersih tanpa entri kosong dari `targetStudents` dan `classId` berawalan `student:`.
+     - `isProjectForStudent(project, user)` membatasi visibilitas project les secara ketat hanya untuk ID siswa terpilih selama `status === 'aktif'`, dan mengembalikan `false` untuk siswa lain maupun saat project ditutup (`status: 'selesai'`).
+   * **Halaman Siswa Selalu Menampilkan Project Les Aktif ([StudentUpload.jsx](file:///d:/WEB%20APLIKASI%20SAYA/kirimtugaskomputer/src/components/student/StudentUpload.jsx), [StudentDashboard.jsx](file:///d:/WEB%20APLIKASI%20SAYA/kirimtugaskomputer/src/components/student/StudentDashboard.jsx), [StudentGallery.jsx](file:///d:/WEB%20APLIKASI%20SAYA/kirimtugaskomputer/src/components/student/StudentGallery.jsx), [App.jsx](file:///d:/WEB%20APLIKASI%20SAYA/kirimtugaskomputer/src/App.jsx)):**
+     - `availableProjects` di `StudentUpload.jsx` dan `dashboardProjects` di `StudentDashboard.jsx` selalu mempertahankan project les (`isLesProject(p)`) selama statusnya aktif, meskipun siswa sudah berkali-kali mengunggah karya ke project tersebut.
+     - Menambahkan label `[Khusus Les]`, penghitung karya terkirim, tampilan instruksi guru (`proj.desc || proj.description`), serta preselect otomatis saat menuju upload dari kartu Dashboard atau jika hanya ada satu project les aktif.
+   * **Sinkronisasi Multi-Upload & Status Tutup Project ([DataContext.jsx](file:///d:/WEB%20APLIKASI%20SAYA/kirimtugaskomputer/src/context/DataContext.jsx)):**
+     - Melewati deduplikasi pasangan `(studentId, projectId)` pada project les di `computePendingLocal`, `pushSingleLocalSubmission`, dan `addDocument`.
+     - Menyimpan ke `galeri_local_projects` (`_dirtyLocal`) hanya sebagai fallback ketika penulisan ke Supabase gagal, sehingga perubahan status tutup/buka project di Supabase menjadi acuan utama lintas perangkat.
+   * **Folder & Tracker Panel Guru ([TeacherGallery.jsx](file:///d:/WEB%20APLIKASI%20SAYA/kirimtugaskomputer/src/components/teacher/TeacherGallery.jsx), [TeacherProjects.jsx](file:///d:/WEB%20APLIKASI%20SAYA/kirimtugaskomputer/src/components/teacher/TeacherProjects.jsx), [TeacherDashboard.jsx](file:///d:/WEB%20APLIKASI%20SAYA/kirimtugaskomputer/src/components/teacher/TeacherDashboard.jsx)):**
+     - Menambahkan tab folder **Khusus / Les** di `TeacherGallery.jsx`, memastikan filter *"Belum Kumpul"* untuk project les hanya mengecek siswa target les, serta menghindari nama file kembar saat unduh ZIP.
+     - Menambahkan jumlah karya & indikator status pada kartu project les serta toast konfirmasi saat guru menekan **Tutup Project** / **Buka Kembali** di `TeacherProjects.jsx`.
+     - Memperbaiki perhitungan `belumKumpul` di `TeacherDashboard.jsx` per siswa unik di tiap project aktif.
+4. **Verifikasi & Konfirmasi Pengguna:**
+   * `npm run build` (`vite build`) sukses 100% tanpa error (Exit code 0, 10.98 detik, 2030 modul).
+   * Pengujian logika helper via Node.js memastikan isolasi akses siswa les vs siswa lain serta perilaku tutup project berjalan sesuai spesifikasi.
+   * Pengguna telah menguji langsung dan mengonfirmasi hasil sudah berhasil (`"oke sudah berhasil"`).
