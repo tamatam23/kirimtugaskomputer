@@ -35,7 +35,6 @@ import {
   getScratchProjectId,
   getDriveId,
   getProjectTargetStudents,
-  isLesProject,
 } from '../../utils/helpers';
 import { springBounce, fadeInScale, staggerFast, popCard } from '../../utils/motion';
 import { KineticText, KineticLine, KineticNumber } from '../common/MotionTypography';
@@ -74,23 +73,8 @@ export const TeacherGallery = () => {
     }, {})
   ).sort((a, b) => a.name.localeCompare(b.name));
 
-  const lesProjects = data.projects.filter((p) => isLesProject(p));
-  const lesProjectIds = new Set(lesProjects.map((p) => String(p.id).trim()));
-  const lesProjectTitles = new Set(
-    lesProjects.map((p) => (p.title || '').trim().toLowerCase()).filter(Boolean)
-  );
-  const isSubmissionInLes = (sub) => {
-    const subProjId = String(sub.projectId || '').trim();
-    return lesProjectIds.has(subProjId) || lesProjectTitles.has(subProjId.toLowerCase());
-  };
-
   const activeClassObj = uniqueClasses.find((c) => c.id === activeFolder);
-  const activeFolderName =
-    activeFolder === 'all'
-      ? 'Semua Kelas'
-      : activeFolder === 'les'
-        ? 'Khusus / Les'
-        : activeClassObj?.name || '';
+  const activeFolderName = activeFolder === 'all' ? 'Semua Kelas' : activeClassObj?.name || '';
   const activeNorm = activeClassObj
     ? activeClassObj.name
         .toLowerCase()
@@ -113,7 +97,6 @@ export const TeacherGallery = () => {
   // Filter project for active class / folder
   const availableProjectsForClass = data.projects.filter((p) => {
     if (activeFolder === 'all') return true;
-    if (activeFolder === 'les') return isLesProject(p);
 
     const targets = getProjectTargetStudents(p);
     if (targets.length > 0) {
@@ -156,7 +139,6 @@ export const TeacherGallery = () => {
       if (!passProj) return false;
 
       if (activeFolder === 'all') return true;
-      if (activeFolder === 'les') return isSubmissionInLes(sub);
 
       const student = data.users.find(
         (u) =>
@@ -169,7 +151,6 @@ export const TeacherGallery = () => {
 
   const totalClassSubmissions = data.submissions.filter((sub) => {
     if (activeFolder === 'all') return true;
-    if (activeFolder === 'les') return isSubmissionInLes(sub);
 
     const student = data.users.find(
       (u) =>
@@ -187,9 +168,7 @@ export const TeacherGallery = () => {
         (u.name && sub.studentName && u.name.trim().toLowerCase() === sub.studentName.trim().toLowerCase())
     );
     let passClass = true;
-    if (activeFolder === 'les') {
-      passClass = isSubmissionInLes(sub);
-    } else if (activeFolder !== 'all') {
+    if (activeFolder !== 'all') {
       passClass = getStudentClassNorm(student, sub) === activeNorm;
     } else if (globalClassFilter !== 'all') {
       passClass =
@@ -365,24 +344,6 @@ export const TeacherGallery = () => {
         >
           <FolderKanban size={17} /> Semua Karya
         </button>
-
-        {lesProjects.length > 0 && (
-          <button
-            onClick={() => {
-              setActiveFolder('les');
-              setActiveProjectFilter('all');
-              setGlobalClassFilter('all');
-              setSearchQuery('');
-            }}
-            className={`px-5 py-3 rounded-2xl font-black text-xs sm:text-sm transition-all flex items-center gap-2 shadow-sm ${
-              activeFolder === 'les'
-                ? 'bg-gradient-to-r from-amber-600 to-orange-600 text-white shadow-md shadow-amber-500/30'
-                : 'bg-white/85 text-amber-800 hover:text-amber-900 hover:bg-white border border-amber-200'
-            }`}
-          >
-            <Users size={17} /> Khusus / Les
-          </button>
-        )}
 
         {uniqueClasses.map((c) => (
           <button
@@ -978,83 +939,33 @@ export const TeacherGallery = () => {
                 const activeProjTitle = activeProjObj ? activeProjObj.title.trim().toLowerCase() : '';
                 const activeProjTargets = activeProjObj ? getProjectTargetStudents(activeProjObj) : [];
 
-                let missingStudents = [];
-                if (activeFolder === 'les') {
-                  if (activeProjObj) {
-                    const targetSet = new Set(activeProjTargets.map((id) => String(id).trim().toLowerCase()));
-                    const submittedSet = new Set(
-                      data.submissions
-                        .filter((s) => {
-                          const subProjId = String(s.projectId || '').trim();
-                          return (
-                            subProjId === String(activeProjectFilter).trim() ||
-                            (activeProjTitle && subProjId.toLowerCase() === activeProjTitle)
-                          );
-                        })
-                        .map((s) => String(s.studentId || '').trim().toLowerCase())
-                    );
-                    missingStudents = data.users.filter(
-                      (u) =>
-                        u.role === 'siswa' &&
-                        targetSet.has(String(u.id).trim().toLowerCase()) &&
-                        !submittedSet.has(String(u.id).trim().toLowerCase())
-                    );
-                  } else {
-                    const activeLesProjects = lesProjects.filter(
-                      (p) => String(p.status || 'aktif').trim().toLowerCase() === 'aktif'
-                    );
-                    const lesTargetIds = new Set(
-                      activeLesProjects.flatMap((p) =>
-                        getProjectTargetStudents(p).map((id) => String(id).trim().toLowerCase())
-                      )
-                    );
-                    const submittedLesSet = new Set(
-                      data.submissions
-                        .filter((s) =>
-                          activeLesProjects.some((p) => {
-                            const subProjId = String(s.projectId || '').trim();
-                            const pTitle = (p.title || '').trim().toLowerCase();
-                            return subProjId === String(p.id).trim() || (pTitle && subProjId.toLowerCase() === pTitle);
-                          })
-                        )
-                        .map((s) => String(s.studentId || '').trim().toLowerCase())
-                    );
-                    missingStudents = data.users.filter(
-                      (u) =>
-                        u.role === 'siswa' &&
-                        lesTargetIds.has(String(u.id).trim().toLowerCase()) &&
-                        !submittedLesSet.has(String(u.id).trim().toLowerCase())
-                    );
-                  }
-                } else {
-                  let studentsInFolder = data.users.filter(
-                    (u) => u.role === 'siswa' && getStudentClassNorm(u) === activeNorm
-                  );
-                  if (activeProjTargets.length > 0) {
-                    const targetSet = new Set(activeProjTargets.map((id) => String(id).trim().toLowerCase()));
-                    studentsInFolder = studentsInFolder.filter((u) =>
-                      targetSet.has(String(u.id).trim().toLowerCase())
-                    );
-                  }
-
-                  const submissionsToCheck = isProjectActive
-                    ? data.submissions.filter((s) => {
-                        const subProjId = String(s.projectId || '').trim();
-                        const filterId = String(activeProjectFilter).trim();
-                        return (
-                          subProjId === filterId ||
-                          (activeProjTitle && subProjId.toLowerCase() === activeProjTitle)
-                        );
-                      })
-                    : data.submissions;
-
-                  const submittedStudentIds = new Set(
-                    submissionsToCheck.map((s) => String(s.studentId || '').trim().toLowerCase())
-                  );
-                  missingStudents = studentsInFolder.filter(
-                    (s) => !submittedStudentIds.has(String(s.id).trim().toLowerCase())
+                let studentsInFolder = data.users.filter(
+                  (u) => u.role === 'siswa' && getStudentClassNorm(u) === activeNorm
+                );
+                if (activeProjTargets.length > 0) {
+                  const targetSet = new Set(activeProjTargets.map((id) => String(id).trim().toLowerCase()));
+                  studentsInFolder = studentsInFolder.filter((u) =>
+                    targetSet.has(String(u.id).trim().toLowerCase())
                   );
                 }
+
+                const submissionsToCheck = isProjectActive
+                  ? data.submissions.filter((s) => {
+                      const subProjId = String(s.projectId || '').trim();
+                      const filterId = String(activeProjectFilter).trim();
+                      return (
+                        subProjId === filterId ||
+                        (activeProjTitle && subProjId.toLowerCase() === activeProjTitle)
+                      );
+                    })
+                  : data.submissions;
+
+                const submittedStudentIds = new Set(
+                  submissionsToCheck.map((s) => String(s.studentId || '').trim().toLowerCase())
+                );
+                const missingStudents = studentsInFolder.filter(
+                  (s) => !submittedStudentIds.has(String(s.id).trim().toLowerCase())
+                );
 
                 return (
                   <div>
