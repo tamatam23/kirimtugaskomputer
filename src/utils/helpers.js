@@ -195,25 +195,42 @@ export const toDateTimeLocalValue = (dateStr) => {
 // Extract list of targeted student IDs from a project
 export const getProjectTargetStudents = (project) => {
   if (!project) return [];
-  if (Array.isArray(project.targetStudents) && project.targetStudents.length > 0) {
-    return project.targetStudents.map(String);
+  const ids = new Set();
+
+  if (Array.isArray(project.targetStudents)) {
+    project.targetStudents.forEach((s) => {
+      const clean = String(s || '').trim();
+      if (clean) ids.add(clean);
+    });
+  } else if (typeof project.targetStudents === 'string' && project.targetStudents.trim()) {
+    project.targetStudents.split(',').forEach((s) => {
+      const clean = s.trim();
+      if (clean) ids.add(clean);
+    });
   }
+
   if (Array.isArray(project.classId)) {
-    return project.classId
-      .filter((s) => typeof s === 'string' && s.startsWith('student:'))
-      .map((s) => s.replace('student:', '').trim())
-      .filter(Boolean);
+    project.classId.forEach((s) => {
+      if (typeof s === 'string' && s.trim().startsWith('student:')) {
+        const clean = s.trim().replace('student:', '').trim();
+        if (clean) ids.add(clean);
+      }
+    });
+  } else if (typeof project.classId === 'string' && project.classId.includes('student:')) {
+    project.classId.split(',').forEach((s) => {
+      const trimmed = s.trim();
+      if (trimmed.startsWith('student:')) {
+        const clean = trimmed.replace('student:', '').trim();
+        if (clean) ids.add(clean);
+      }
+    });
   }
-  if (typeof project.classId === 'string' && project.classId.includes('student:')) {
-    return project.classId
-      .split(',')
-      .map((s) => s.trim())
-      .filter((s) => s.startsWith('student:'))
-      .map((s) => s.replace('student:', '').trim())
-      .filter(Boolean);
-  }
-  return [];
+
+  return Array.from(ids);
 };
+
+// Check if a project is specifically targeted to selected students (Anak Les / Tugas Khusus)
+export const isLesProject = (project) => getProjectTargetStudents(project).length > 0;
 
 // Strict check whether a project is visible / assigned to a specific student
 export const isProjectForStudent = (project, user) => {
@@ -225,7 +242,9 @@ export const isProjectForStudent = (project, user) => {
 
   // If specific students are targeted (Anak Les / Tugas Khusus), ONLY those students can see it!
   if (targetStudents.length > 0) {
-    return targetStudents.some((id) => String(id).trim() === String(user.id).trim());
+    return targetStudents.some(
+      (id) => String(id).trim().toLowerCase() === String(user.id).trim().toLowerCase()
+    );
   }
 
   // Otherwise, fallback to class targeting

@@ -13,11 +13,11 @@ import { useToast } from '../../context/ToastContext';
 import { Button } from '../common/Button';
 import { Card } from '../common/Card';
 import { Input } from '../common/Input';
-import { extFromMime, isProjectForStudent } from '../../utils/helpers';
+import { extFromMime, isProjectForStudent, isLesProject, formatProjectDeadline } from '../../utils/helpers';
 import { springBounce, fadeInScale, popCard } from '../../utils/motion';
 import { KineticText, KineticLine } from '../common/MotionTypography';
 
-export const StudentUpload = ({ setView, onOpenRescue }) => {
+export const StudentUpload = ({ setView, onOpenRescue, preselectedProjectId = '', onConsumePreselected }) => {
   const { data, addDocument, pendingLocalSubmissions = [] } = useData();
   const { user } = useAuth();
   const showToast = useToast();
@@ -46,8 +46,20 @@ export const StudentUpload = ({ setView, onOpenRescue }) => {
     (s) => String(s.studentId).trim().toLowerCase() === String(user?.id).trim().toLowerCase()
   );
   const availableProjects = activeProjects.filter(
-    (p) => !mySubmissions.some((s) => String(s.projectId).trim() === String(p.id).trim())
+    (p) =>
+      isLesProject(p) ||
+      !mySubmissions.some((s) => String(s.projectId).trim() === String(p.id).trim())
   );
+
+  useEffect(() => {
+    if (
+      preselectedProjectId &&
+      availableProjects.some((p) => String(p.id) === String(preselectedProjectId))
+    ) {
+      setFormData((prev) => ({ ...prev, projectId: String(preselectedProjectId) }));
+      if (onConsumePreselected) onConsumePreselected();
+    }
+  }, [preselectedProjectId, availableProjects, onConsumePreselected]);
 
   useEffect(() => {
     if (
@@ -55,8 +67,14 @@ export const StudentUpload = ({ setView, onOpenRescue }) => {
       !availableProjects.some((p) => String(p.id) === String(formData.projectId))
     ) {
       setFormData((prev) => ({ ...prev, projectId: '' }));
+    } else if (!formData.projectId && availableProjects.length === 1 && isLesProject(availableProjects[0])) {
+      setFormData((prev) => ({ ...prev, projectId: String(availableProjects[0].id) }));
     }
   }, [availableProjects, formData.projectId]);
+
+  const selectedProject = availableProjects.find(
+    (p) => String(p.id) === String(formData.projectId)
+  );
 
   const userClassObj = data.classes.find((c) => c.id === user?.classId);
   const isClass5 = userClassObj ? userClassObj.name.includes('5') : false;
@@ -252,12 +270,46 @@ export const StudentUpload = ({ setView, onOpenRescue }) => {
               className="w-full px-4 py-3.5 rounded-2xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm font-medium shadow-sm transition-all disabled:opacity-60"
             >
               <option value="">-- Pilih Tugas yang Dikerjakan --</option>
-              {availableProjects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.title}
-                </option>
-              ))}
+              {availableProjects.map((p) => {
+                const isLes = isLesProject(p);
+                const submitCount = mySubmissions.filter(
+                  (s) => String(s.projectId).trim() === String(p.id).trim()
+                ).length;
+                return (
+                  <option key={p.id} value={p.id}>
+                    {isLes
+                      ? `[Khusus Les] ${p.title}${submitCount > 0 ? ` (${submitCount} karya terkirim)` : ''}`
+                      : p.title}
+                  </option>
+                );
+              })}
             </select>
+
+            {selectedProject && (isLesProject(selectedProject) || selectedProject.desc || selectedProject.description) && (
+              <div className="p-3.5 rounded-2xl bg-purple-50/70 border border-purple-100 space-y-1.5">
+                {isLesProject(selectedProject) && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200">
+                      Project Les Khusus
+                    </span>
+                    <span className="text-[11px] font-semibold text-purple-700">
+                      Folder ini selalu aktif untuk kirim tugas les hingga ditutup Guru
+                    </span>
+                  </div>
+                )}
+                {(selectedProject.desc || selectedProject.description) && (
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    <strong className="text-slate-700">Instruksi:</strong>{' '}
+                    {selectedProject.desc || selectedProject.description}
+                  </p>
+                )}
+                {selectedProject.deadline && (
+                  <p className="text-[11px] font-bold text-amber-700">
+                    Batas Waktu: {formatProjectDeadline(selectedProject.deadline)}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Title */}

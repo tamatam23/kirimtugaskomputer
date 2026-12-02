@@ -20,11 +20,11 @@ import { useToast } from '../../context/ToastContext';
 import { StatsCard } from '../common/StatsCard';
 import { Button } from '../common/Button';
 import { Card } from '../common/Card';
-import { compressAvatar, driveThumb, getDriveId, isProjectForStudent } from '../../utils/helpers';
+import { compressAvatar, driveThumb, getDriveId, isProjectForStudent, isLesProject, formatProjectDeadline } from '../../utils/helpers';
 import { springBounce, staggerContainer, staggerCards, popCard, fadeInScale } from '../../utils/motion';
 import { KineticText, KineticLine, KineticNumber } from '../common/MotionTypography';
 
-export const StudentDashboard = ({ setView, onOpenRescue }) => {
+export const StudentDashboard = ({ setView, onOpenRescue, onSelectProject }) => {
   const { data, updateDocument, pendingLocalSubmissions = [] } = useData();
   const { user, updateUser } = useAuth();
   const showToast = useToast();
@@ -41,11 +41,21 @@ export const StudentDashboard = ({ setView, onOpenRescue }) => {
     return status === 'aktif' && isProjectForStudent(p, user);
   });
 
-  const mySubmissions = (data.submissions || []).filter(
-    (s) => String(s.studentId).trim() === String(user?.id).trim()
-  );
+  const mySubmissions = (data.submissions || [])
+    .filter(
+      (s) => String(s.studentId).trim().toLowerCase() === String(user?.id).trim().toLowerCase()
+    )
+    .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+
   const pendingProjects = activeProjects.filter(
-    (p) => !mySubmissions.some((s) => s.projectId === p.id)
+    (p) => !mySubmissions.some((s) => String(s.projectId).trim() === String(p.id).trim())
+  );
+
+  // Project yang tampil di halaman siswa: tugas reguler yang belum dikumpul + project les yang masih aktif
+  const dashboardProjects = activeProjects.filter(
+    (p) =>
+      isLesProject(p) ||
+      !mySubmissions.some((s) => String(s.projectId).trim() === String(p.id).trim())
   );
 
   const handlePhotoPick = async (e) => {
@@ -280,7 +290,9 @@ export const StudentDashboard = ({ setView, onOpenRescue }) => {
                 <KineticLine as="p" delay={0.06} className="text-xs text-slate-400 mt-0.5">
                   {pendingProjects.length > 0
                     ? `${pendingProjects.length} tugas menunggu sentuhan karyamu`
-                    : 'Semua tugas telah kamu kumpulkan!'}
+                    : dashboardProjects.length > 0
+                      ? `${dashboardProjects.length} project les aktif siap untuk upload karya`
+                      : 'Semua tugas telah kamu kumpulkan!'}
                 </KineticLine>
               </div>
               <Button
@@ -294,45 +306,68 @@ export const StudentDashboard = ({ setView, onOpenRescue }) => {
             </div>
 
             <div className="p-5 sm:p-6 flex-1">
-              {pendingProjects.length > 0 ? (
+              {dashboardProjects.length > 0 ? (
                 <div className="space-y-3">
-                  {pendingProjects.map((proj) => (
-                    <div
-                      key={proj.id}
-                      className="p-4 rounded-2xl bg-purple-50/50 border border-purple-100/70 hover:bg-purple-50 transition-colors flex items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <KineticText
-                          text={proj.title}
-                          as="h4"
-                          className="font-extrabold text-slate-800 text-sm truncate block"
-                        />
-                        <KineticLine
-                          as="p"
-                          delay={0.05}
-                          className="text-xs text-slate-500 mt-0.5 line-clamp-1"
-                        >
-                          {proj.description || 'Belum ada deskripsi'}
-                        </KineticLine>
-                        {proj.deadline && (
-                          <KineticLine
-                            as="span"
-                            delay={0.08}
-                            className="inline-block mt-2 text-[10px] font-bold text-amber-700 bg-amber-100/80 px-2 py-0.5 rounded-full"
-                          >
-                            Batas: {new Date(proj.deadline).toLocaleDateString('id-ID')}
-                          </KineticLine>
-                        )}
-                      </div>
-                      <Button
-                        size="sm"
-                        onClick={() => setView('upload')}
-                        className="shrink-0 text-xs py-2 px-3.5"
+                  {dashboardProjects.map((proj) => {
+                    const isLes = isLesProject(proj);
+                    const submitCount = mySubmissions.filter(
+                      (s) => String(s.projectId).trim() === String(proj.id).trim()
+                    ).length;
+
+                    return (
+                      <div
+                        key={proj.id}
+                        className={`p-4 rounded-2xl border transition-colors flex items-center justify-between gap-3 ${
+                          isLes
+                            ? 'bg-amber-50/50 border-amber-200/80 hover:bg-amber-50/80'
+                            : 'bg-purple-50/50 border-purple-100/70 hover:bg-purple-50'
+                        }`}
                       >
-                        Kumpul
-                      </Button>
-                    </div>
-                  ))}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                            {isLes && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200">
+                                Project Les
+                              </span>
+                            )}
+                            {isLes && submitCount > 0 && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 border border-emerald-200">
+                                {submitCount} karya terkirim
+                              </span>
+                            )}
+                          </div>
+                          <KineticText
+                            text={proj.title}
+                            as="h4"
+                            className="font-extrabold text-slate-800 text-sm truncate block"
+                          />
+                          <KineticLine
+                            as="p"
+                            delay={0.05}
+                            className="text-xs text-slate-500 mt-0.5 line-clamp-1"
+                          >
+                            {proj.desc || proj.description || 'Belum ada deskripsi'}
+                          </KineticLine>
+                          {proj.deadline && (
+                            <KineticLine
+                              as="span"
+                              delay={0.08}
+                              className="inline-block mt-2 text-[10px] font-bold text-amber-700 bg-amber-100/80 px-2 py-0.5 rounded-full"
+                            >
+                              Batas: {formatProjectDeadline(proj.deadline)}
+                            </KineticLine>
+                          )}
+                        </div>
+                        <Button
+                          size="sm"
+                          onClick={() => (onSelectProject ? onSelectProject(proj.id) : setView('upload'))}
+                          className="shrink-0 text-xs py-2 px-3.5"
+                        >
+                          {isLes ? 'Upload' : 'Kumpul'}
+                        </Button>
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="h-full flex flex-col items-center justify-center text-center p-6 text-slate-400">

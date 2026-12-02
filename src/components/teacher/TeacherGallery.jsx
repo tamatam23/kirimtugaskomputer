@@ -34,6 +34,8 @@ import {
   getDriveDownloadUrl,
   getScratchProjectId,
   getDriveId,
+  getProjectTargetStudents,
+  isLesProject,
 } from '../../utils/helpers';
 import { springBounce, fadeInScale, staggerFast, popCard } from '../../utils/motion';
 import { KineticText, KineticLine, KineticNumber } from '../common/MotionTypography';
@@ -72,8 +74,23 @@ export const TeacherGallery = () => {
     }, {})
   ).sort((a, b) => a.name.localeCompare(b.name));
 
+  const lesProjects = data.projects.filter((p) => isLesProject(p));
+  const lesProjectIds = new Set(lesProjects.map((p) => String(p.id).trim()));
+  const lesProjectTitles = new Set(
+    lesProjects.map((p) => (p.title || '').trim().toLowerCase()).filter(Boolean)
+  );
+  const isSubmissionInLes = (sub) => {
+    const subProjId = String(sub.projectId || '').trim();
+    return lesProjectIds.has(subProjId) || lesProjectTitles.has(subProjId.toLowerCase());
+  };
+
   const activeClassObj = uniqueClasses.find((c) => c.id === activeFolder);
-  const activeFolderName = activeFolder === 'all' ? 'Semua Kelas' : activeClassObj?.name || '';
+  const activeFolderName =
+    activeFolder === 'all'
+      ? 'Semua Kelas'
+      : activeFolder === 'les'
+        ? 'Khusus / Les'
+        : activeClassObj?.name || '';
   const activeNorm = activeClassObj
     ? activeClassObj.name
         .toLowerCase()
@@ -81,9 +98,31 @@ export const TeacherGallery = () => {
         .replace(/[^a-z0-9]/g, '')
     : '';
 
-  // Filter project for active class
+  const getStudentClassNorm = (student, sub = null) => {
+    const studentClassObj = student
+      ? data.classes.find((c) => String(c.id).trim() === String(student.classId).trim())
+      : null;
+    return studentClassObj
+      ? studentClassObj.name.toLowerCase().replace(/kelas/gi, '').replace(/[^a-z0-9]/g, '')
+      : String(student?.classId || sub?.className || sub?.classId || '')
+          .toLowerCase()
+          .replace(/kelas/gi, '')
+          .replace(/[^a-z0-9]/g, '');
+  };
+
+  // Filter project for active class / folder
   const availableProjectsForClass = data.projects.filter((p) => {
     if (activeFolder === 'all') return true;
+    if (activeFolder === 'les') return isLesProject(p);
+
+    const targets = getProjectTargetStudents(p);
+    if (targets.length > 0) {
+      return targets.some((sid) => {
+        const st = data.users.find((u) => String(u.id).trim() === String(sid).trim());
+        return st ? getStudentClassNorm(st) === activeNorm : false;
+      });
+    }
+
     if (
       !p.classId ||
       p.classId === 'all' ||
@@ -106,7 +145,7 @@ export const TeacherGallery = () => {
     });
   });
 
-  // Helper: Hitung jumlah karya per tugas untuk kelas yang sedang aktif
+  // Helper: Hitung jumlah karya per tugas untuk kelas/folder yang sedang aktif
   const getSubmissionsCountForProject = (projectId) => {
     return data.submissions.filter((sub) => {
       const subProjId = String(sub.projectId || '').trim();
@@ -117,41 +156,27 @@ export const TeacherGallery = () => {
       if (!passProj) return false;
 
       if (activeFolder === 'all') return true;
+      if (activeFolder === 'les') return isSubmissionInLes(sub);
+
       const student = data.users.find(
         (u) =>
           String(u.id).trim().toLowerCase() === String(sub.studentId || '').trim().toLowerCase() ||
           (u.name && sub.studentName && u.name.trim().toLowerCase() === sub.studentName.trim().toLowerCase())
       );
-      const studentClassObj = student
-        ? data.classes.find((c) => String(c.id).trim() === String(student.classId).trim())
-        : null;
-      const studentNorm = studentClassObj
-        ? studentClassObj.name.toLowerCase().replace(/kelas/gi, '').replace(/[^a-z0-9]/g, '')
-        : String(student?.classId || sub.className || sub.classId || '')
-            .toLowerCase()
-            .replace(/kelas/gi, '')
-            .replace(/[^a-z0-9]/g, '');
-      return studentNorm === activeNorm;
+      return getStudentClassNorm(student, sub) === activeNorm;
     }).length;
   };
 
   const totalClassSubmissions = data.submissions.filter((sub) => {
     if (activeFolder === 'all') return true;
+    if (activeFolder === 'les') return isSubmissionInLes(sub);
+
     const student = data.users.find(
       (u) =>
         String(u.id).trim().toLowerCase() === String(sub.studentId || '').trim().toLowerCase() ||
         (u.name && sub.studentName && u.name.trim().toLowerCase() === sub.studentName.trim().toLowerCase())
     );
-    const studentClassObj = student
-      ? data.classes.find((c) => String(c.id).trim() === String(student.classId).trim())
-      : null;
-    const studentNorm = studentClassObj
-      ? studentClassObj.name.toLowerCase().replace(/kelas/gi, '').replace(/[^a-z0-9]/g, '')
-      : String(student?.classId || sub.className || sub.classId || '')
-          .toLowerCase()
-          .replace(/kelas/gi, '')
-          .replace(/[^a-z0-9]/g, '');
-    return studentNorm === activeNorm;
+    return getStudentClassNorm(student, sub) === activeNorm;
   }).length;
 
   // Main Submissions Filter
@@ -162,20 +187,10 @@ export const TeacherGallery = () => {
         (u.name && sub.studentName && u.name.trim().toLowerCase() === sub.studentName.trim().toLowerCase())
     );
     let passClass = true;
-    if (activeFolder !== 'all') {
-      const studentClassObj = student
-        ? data.classes.find((c) => String(c.id).trim() === String(student.classId).trim())
-        : null;
-      const studentNorm = studentClassObj
-        ? studentClassObj.name
-            .toLowerCase()
-            .replace(/kelas/gi, '')
-            .replace(/[^a-z0-9]/g, '')
-        : String(student?.classId || sub.className || sub.classId || '')
-            .toLowerCase()
-            .replace(/kelas/gi, '')
-            .replace(/[^a-z0-9]/g, '');
-      passClass = studentNorm === activeNorm;
+    if (activeFolder === 'les') {
+      passClass = isSubmissionInLes(sub);
+    } else if (activeFolder !== 'all') {
+      passClass = getStudentClassNorm(student, sub) === activeNorm;
     } else if (globalClassFilter !== 'all') {
       passClass =
         (student && String(student.classId).trim() === String(globalClassFilter).trim()) ||
@@ -251,6 +266,7 @@ export const TeacherGallery = () => {
         'now'
       )}`;
       const root = zip.folder(folderName);
+      const usedZipNames = new Set();
 
       for (let i = 0; i < filteredSubmissions.length; i++) {
         const sub = filteredSubmissions[i];
@@ -258,24 +274,29 @@ export const TeacherGallery = () => {
         const sName = (student?.name || 'Siswa').replace(/[^a-zA-Z0-9]/g, '_');
         const pTitle = (sub.title || 'Karya').replace(/[^a-zA-Z0-9]/g, '_');
         const ext = sub.fileExt || 'jpg';
+        let zipFileName = `${sName}_${pTitle}.${ext}`;
+        if (usedZipNames.has(zipFileName)) {
+          zipFileName = `${sName}_${pTitle}_${i + 1}.${ext}`;
+        }
+        usedZipNames.add(zipFileName);
 
         if (sub.fileData && sub.fileData.includes('drive.google.com')) {
           const base64Str = await callGas('getFileBase64ForDownload', sub.fileData);
           if (base64Str) {
-            root.file(`${sName}_${pTitle}.${ext}`, base64Str, { base64: true });
+            root.file(zipFileName, base64Str, { base64: true });
           }
         } else if (sub.fileData && sub.fileData.startsWith('http')) {
           try {
             const res = await fetch(sub.fileData);
             if (res.ok) {
               const blob = await res.blob();
-              root.file(`${sName}_${pTitle}.${ext}`, blob);
+              root.file(zipFileName, blob);
             }
           } catch {}
         } else if (sub.fileData && sub.fileData.startsWith('data:')) {
           const base64Parts = sub.fileData.split(',');
           if (base64Parts.length === 2) {
-            root.file(`${sName}_${pTitle}.${ext}`, base64Parts[1], { base64: true });
+            root.file(zipFileName, base64Parts[1], { base64: true });
           }
         }
       }
@@ -344,6 +365,24 @@ export const TeacherGallery = () => {
         >
           <FolderKanban size={17} /> Semua Karya
         </button>
+
+        {lesProjects.length > 0 && (
+          <button
+            onClick={() => {
+              setActiveFolder('les');
+              setActiveProjectFilter('all');
+              setGlobalClassFilter('all');
+              setSearchQuery('');
+            }}
+            className={`px-5 py-3 rounded-2xl font-black text-xs sm:text-sm transition-all flex items-center gap-2 shadow-sm ${
+              activeFolder === 'les'
+                ? 'bg-gradient-to-r from-amber-600 to-orange-600 text-white shadow-md shadow-amber-500/30'
+                : 'bg-white/85 text-amber-800 hover:text-amber-900 hover:bg-white border border-amber-200'
+            }`}
+          >
+            <Users size={17} /> Khusus / Les
+          </button>
+        )}
 
         {uniqueClasses.map((c) => (
           <button
@@ -932,41 +971,90 @@ export const TeacherGallery = () => {
           <div className="w-full lg:w-80 shrink-0">
             <div className="glass-card p-6 rounded-3xl sticky top-24 border border-rose-100 shadow-lg">
               {(() => {
-                const studentsInFolder = data.users.filter((u) => {
-                  if (u.role !== 'siswa') return false;
-                  const cls = data.classes.find((c) => String(c.id).trim() === String(u.classId).trim());
-                  const norm = cls
-                    ? cls.name
-                        .toLowerCase()
-                        .replace(/kelas/gi, '')
-                        .replace(/[^a-z0-9]/g, '')
-                    : String(u.classId || '')
-                        .toLowerCase()
-                        .replace(/kelas/gi, '')
-                        .replace(/[^a-z0-9]/g, '');
-                  return norm === activeNorm;
-                });
-
                 const isProjectActive = activeProjectFilter !== 'all';
                 const activeProjObj = isProjectActive
                   ? data.projects.find((p) => String(p.id).trim() === String(activeProjectFilter).trim())
                   : null;
                 const activeProjTitle = activeProjObj ? activeProjObj.title.trim().toLowerCase() : '';
+                const activeProjTargets = activeProjObj ? getProjectTargetStudents(activeProjObj) : [];
 
-                const submissionsToCheck = isProjectActive
-                  ? data.submissions.filter((s) => {
-                      const subProjId = String(s.projectId || '').trim();
-                      const filterId = String(activeProjectFilter).trim();
-                      return subProjId === filterId || (activeProjTitle && subProjId.toLowerCase() === activeProjTitle);
-                    })
-                  : data.submissions;
+                let missingStudents = [];
+                if (activeFolder === 'les') {
+                  if (activeProjObj) {
+                    const targetSet = new Set(activeProjTargets.map((id) => String(id).trim().toLowerCase()));
+                    const submittedSet = new Set(
+                      data.submissions
+                        .filter((s) => {
+                          const subProjId = String(s.projectId || '').trim();
+                          return (
+                            subProjId === String(activeProjectFilter).trim() ||
+                            (activeProjTitle && subProjId.toLowerCase() === activeProjTitle)
+                          );
+                        })
+                        .map((s) => String(s.studentId || '').trim().toLowerCase())
+                    );
+                    missingStudents = data.users.filter(
+                      (u) =>
+                        u.role === 'siswa' &&
+                        targetSet.has(String(u.id).trim().toLowerCase()) &&
+                        !submittedSet.has(String(u.id).trim().toLowerCase())
+                    );
+                  } else {
+                    const activeLesProjects = lesProjects.filter(
+                      (p) => String(p.status || 'aktif').trim().toLowerCase() === 'aktif'
+                    );
+                    const lesTargetIds = new Set(
+                      activeLesProjects.flatMap((p) =>
+                        getProjectTargetStudents(p).map((id) => String(id).trim().toLowerCase())
+                      )
+                    );
+                    const submittedLesSet = new Set(
+                      data.submissions
+                        .filter((s) =>
+                          activeLesProjects.some((p) => {
+                            const subProjId = String(s.projectId || '').trim();
+                            const pTitle = (p.title || '').trim().toLowerCase();
+                            return subProjId === String(p.id).trim() || (pTitle && subProjId.toLowerCase() === pTitle);
+                          })
+                        )
+                        .map((s) => String(s.studentId || '').trim().toLowerCase())
+                    );
+                    missingStudents = data.users.filter(
+                      (u) =>
+                        u.role === 'siswa' &&
+                        lesTargetIds.has(String(u.id).trim().toLowerCase()) &&
+                        !submittedLesSet.has(String(u.id).trim().toLowerCase())
+                    );
+                  }
+                } else {
+                  let studentsInFolder = data.users.filter(
+                    (u) => u.role === 'siswa' && getStudentClassNorm(u) === activeNorm
+                  );
+                  if (activeProjTargets.length > 0) {
+                    const targetSet = new Set(activeProjTargets.map((id) => String(id).trim().toLowerCase()));
+                    studentsInFolder = studentsInFolder.filter((u) =>
+                      targetSet.has(String(u.id).trim().toLowerCase())
+                    );
+                  }
 
-                const submittedStudentIds = new Set(
-                  submissionsToCheck.map((s) => String(s.studentId || '').trim().toLowerCase())
-                );
-                const missingStudents = studentsInFolder.filter(
-                  (s) => !submittedStudentIds.has(String(s.id).trim().toLowerCase())
-                );
+                  const submissionsToCheck = isProjectActive
+                    ? data.submissions.filter((s) => {
+                        const subProjId = String(s.projectId || '').trim();
+                        const filterId = String(activeProjectFilter).trim();
+                        return (
+                          subProjId === filterId ||
+                          (activeProjTitle && subProjId.toLowerCase() === activeProjTitle)
+                        );
+                      })
+                    : data.submissions;
+
+                  const submittedStudentIds = new Set(
+                    submissionsToCheck.map((s) => String(s.studentId || '').trim().toLowerCase())
+                  );
+                  missingStudents = studentsInFolder.filter(
+                    (s) => !submittedStudentIds.has(String(s.id).trim().toLowerCase())
+                  );
+                }
 
                 return (
                   <div>

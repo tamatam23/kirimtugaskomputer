@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { supabase, uploadKaryaFile } from '../services/supabase';
 import { callGas, DEFAULT_CLASSES } from '../services/api';
+import { isLesProject } from '../utils/helpers';
 import { useToast } from './ToastContext';
 
 // Saklar fitur sementara: Popup penyelamat karya tersangkut di penyimpanan lokal laptop
@@ -107,6 +108,15 @@ const persistLocalProject = (doc) => {
   } catch {}
 };
 
+const removeLocalProject = (id) => {
+  const strId = String(id);
+  inMemoryLocalProjects = inMemoryLocalProjects.filter((p) => String(p.id) !== strId);
+  try {
+    const remaining = getStoredProjects().filter((p) => String(p.id) !== strId);
+    localStorage.setItem(LOCAL_PROJECTS_KEY, JSON.stringify(remaining));
+  } catch {}
+};
+
 const persistDeletedSubmissionId = (id) => {
   persistDeleted(LOCAL_DELETED_SUBS_KEY, inMemoryDeletedSubs, LOCAL_SUBS_KEY, getStoredSubmissions, id);
 };
@@ -141,15 +151,25 @@ const generateDocId = () =>
     ? crypto.randomUUID()
     : 'doc-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
 
+const normalizeArrayField = (val) => {
+  if (Array.isArray(val)) return val.map((s) => String(s || '').trim()).filter(Boolean);
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    const cleaned =
+      trimmed.startsWith('{') && trimmed.endsWith('}') ? trimmed.slice(1, -1) : trimmed;
+    return cleaned
+      ? cleaned
+          .split(',')
+          .map((s) => s.trim().replace(/^"|"$/g, ''))
+          .filter(Boolean)
+      : [];
+  }
+  return [];
+};
+
 const normalizeProject = (p) => {
-  let classId = p.classId || p.class_id || [];
-  if (typeof classId === 'string') {
-    classId = classId ? classId.split(',').map((s) => s.trim()).filter(Boolean) : [];
-  }
-  let targetStudents = p.targetStudents || p.target_students || [];
-  if (typeof targetStudents === 'string') {
-    targetStudents = targetStudents ? targetStudents.split(',').map((s) => s.trim()).filter(Boolean) : [];
-  }
+  const classId = normalizeArrayField(p.classId || p.class_id);
+  const targetStudents = normalizeArrayField(p.targetStudents || p.target_students);
   return { ...p, classId, targetStudents };
 };
 
@@ -169,6 +189,11 @@ export const DataProvider = ({ children }) => {
   const [pendingLocalSubmissions, setPendingLocalSubmissions] = useState([]);
   const isSyncingToCloudRef = useRef(false);
   const realtimeChannelRef = useRef(null);
+  const projectsRef = useRef([]);
+
+  useEffect(() => {
+    projectsRef.current = data.projects || [];
+  }, [data.projects]);
 
   // Hitung daftar karya lokal yang belum ada di database Supabase
   const computePendingLocal = (remoteSubs, allUsers, allClasses, allProjects) => {
@@ -197,16 +222,17 @@ export const DataProvider = ({ children }) => {
 
       if (remoteSubIds.has(String(s.id))) continue;
 
+      const matchedUser = allUsers.find((u) => String(u.id) === String(s.studentId));
+      const matchedClass = allClasses.find((c) => String(c.id) === String(matchedUser?.classId || s.classId));
+      const matchedProject = allProjects.find((p) => String(p.id) === String(s.projectId));
+      const isLes = isLesProject(matchedProject);
+
       const pairKey =
-        s.studentId && s.projectId
+        !isLes && s.studentId && s.projectId
           ? `${String(s.studentId).trim()}::${String(s.projectId).trim()}`
           : '';
       if (pairKey && (remotePairs.has(pairKey) || seenPairs.has(pairKey))) continue;
       if (pairKey) seenPairs.add(pairKey);
-
-      const matchedUser = allUsers.find((u) => String(u.id) === String(s.studentId));
-      const matchedClass = allClasses.find((c) => String(c.id) === String(matchedUser?.classId || s.classId));
-      const matchedProject = allProjects.find((p) => String(p.id) === String(s.projectId));
 
       pending.push({
         ...s,
@@ -322,13 +348,27 @@ export const DataProvider = ({ children }) => {
       const remoteProjects = projects.filter((p) => !deletedProjectIds.has(String(p.id)));
       const mergedProjects = remoteProjects.map((rp) => {
         const lp = localProjectMap.get(String(rp.id));
-        return lp ? { ...rp, ...lp } : rp;
+        if (!lp) return rp;
+        // Jika data berasal dari Supabase, hanya timpa jika ada perubahan lokal offline yang belum tersimpan (_dirtyLocal)
+        if (fromSupabase && !lp._dirtyLocal) return rp;
+        const { _dirtyLocal, ...cleanLp } = lp;
+        return { ...rp, ...cleanLp };
       });
       const remoteProjectIds = new Set(remoteProjects.map((p) => String(p.id)));
       for (const lp of localProjects) {
         if (!deletedProjectIds.has(String(lp.id)) && !remoteProjectIds.has(String(lp.id))) {
-          mergedProjects.unshift(lp);
+          if (!fromSupabase || lp._dirtyLocal) {
+            const { _dirtyLocal, ...cleanLp } = lp;
+            mergedProjects.unshift(cleanLp);
+          }
         }
+      }
+      if (fromSupabase) {
+        const remainingLocalProjects = localProjects.filter((lp) => lp && lp._dirtyLocal);
+        inMemoryLocalProjects = remainingLocalProjects;
+        try {
+          localStorage.setItem(LOCAL_PROJECTS_KEY, JSON.stringify(remainingLocalProjects));
+        } catch {}
       }
 
       const remoteClasses = classes.filter((c) => c && c.name && !c.name.startsWith('{'));
@@ -403,11 +443,13 @@ export const DataProvider = ({ children }) => {
     // PENTING: Karya yang baru saja di-push SUDAH BERADA DI SERVER SUPABASE.
     // Hapus karya ini sepenuhnya dari antrean lokal (localStorage) agar tidak pernah
     // muncul lagi sebagai "karya tersangkut" jika suatu saat guru menghapusnya!
+    const matchedProj = projectsRef.current.find((p) => String(p.id) === String(payload.projectId));
+    const isLes = isLesProject(matchedProj);
     const currentStored = getStoredSubmissions().filter(
       (s) =>
         String(s.id) !== String(oldLocalId) &&
         String(s.id) !== String(remoteId) &&
-        !(s.studentId && s.projectId && String(s.studentId) === String(payload.studentId) && String(s.projectId) === String(payload.projectId))
+        (isLes || !(s.studentId && s.projectId && String(s.studentId) === String(payload.studentId) && String(s.projectId) === String(payload.projectId)))
     );
     try {
       localStorage.setItem(LOCAL_SUBS_KEY, JSON.stringify(currentStored));
@@ -537,6 +579,7 @@ export const DataProvider = ({ children }) => {
     const fallbackId = generateDocId();
 
     let remoteId = null;
+    let savedToSupabase = false;
     let finalDoc = {
       ...docData,
       id: docData.id || fallbackId,
@@ -559,6 +602,7 @@ export const DataProvider = ({ children }) => {
           remoteId = await callGas('addDocument', colName, docData);
         } catch {}
       } else if (inserted && inserted[0]) {
+        savedToSupabase = true;
         remoteId = inserted[0].id || fallbackId;
         finalDoc = { ...finalDoc, ...inserted[0], id: remoteId };
       }
@@ -570,7 +614,8 @@ export const DataProvider = ({ children }) => {
     }
 
     const finalId = remoteId || finalDoc.id || fallbackId;
-    const newDoc = { ...finalDoc, id: finalId };
+    const rawNewDoc = { ...finalDoc, id: finalId };
+    const newDoc = colName === 'projects' ? normalizeProject(rawNewDoc) : rawNewDoc;
 
     setData((prev) => ({
       ...prev,
@@ -580,11 +625,13 @@ export const DataProvider = ({ children }) => {
     if (colName === 'submissions') {
       if (remoteId) {
         // Jika sukses tersimpan ke server remote, bersihkan draft lokal agar tidak menjadi "karya tersangkut"
+        const matchedProj = projectsRef.current.find((p) => String(p.id) === String(newDoc.projectId));
+        const isLes = isLesProject(matchedProj);
         try {
           const remaining = getStoredSubmissions().filter(
             (s) =>
               String(s.id) !== String(finalId) &&
-              !(s.studentId && s.projectId && String(s.studentId) === String(newDoc.studentId) && String(s.projectId) === String(newDoc.projectId))
+              (isLes || !(s.studentId && s.projectId && String(s.studentId) === String(newDoc.studentId) && String(s.projectId) === String(newDoc.projectId)))
           );
           localStorage.setItem(LOCAL_SUBS_KEY, JSON.stringify(remaining));
           inMemoryLocalSubs = remaining;
@@ -594,7 +641,10 @@ export const DataProvider = ({ children }) => {
         persistLocalSubmission(newDoc);
       }
     } else if (colName === 'users') persistLocalUser(newDoc);
-    else if (colName === 'projects') persistLocalProject(newDoc);
+    else if (colName === 'projects') {
+      if (savedToSupabase) removeLocalProject(finalId);
+      else persistLocalProject({ ...newDoc, _dirtyLocal: true });
+    }
 
     return finalId;
   };
@@ -602,6 +652,7 @@ export const DataProvider = ({ children }) => {
   // ── CRUD: updateDocument ─────────────────────────────────────────────────────
   const updateDocument = async (colName, id, updateData) => {
     let finalUpdate = { ...updateData };
+    let savedToSupabase = false;
 
     try {
       // If updating submission with new file data URL, upload to Supabase Storage first
@@ -615,6 +666,8 @@ export const DataProvider = ({ children }) => {
       if (error) {
         console.warn(`[Supabase] Update ${colName} failed:`, error.message);
         try { await callGas('updateDocument', colName, id, updateData); } catch {}
+      } else {
+        savedToSupabase = true;
       }
     } catch (err) {
       console.warn(`[DataContext] updateDocument ${colName}:`, err.message);
@@ -622,18 +675,26 @@ export const DataProvider = ({ children }) => {
     }
 
     setData((prev) => {
-      const updatedList = (prev[colName] || []).map((item) =>
-        String(item.id) === String(id) ? { ...item, ...finalUpdate } : item
-      );
+      const updatedList = (prev[colName] || []).map((item) => {
+        if (String(item.id) !== String(id)) return item;
+        const merged = { ...item, ...finalUpdate };
+        return colName === 'projects' ? normalizeProject(merged) : merged;
+      });
       if (colName === 'submissions') {
-        const target = updatedList.find((item) => String(item.id) === String(id));
-        if (target) persistLocalSubmission(target);
+        if (!savedToSupabase) {
+          const target = updatedList.find((item) => String(item.id) === String(id));
+          if (target) persistLocalSubmission(target);
+        }
       } else if (colName === 'users') {
         const target = updatedList.find((item) => String(item.id) === String(id));
         if (target) persistLocalUser(target);
       } else if (colName === 'projects') {
-        const target = updatedList.find((item) => String(item.id) === String(id));
-        if (target) persistLocalProject(target);
+        if (savedToSupabase) {
+          removeLocalProject(id);
+        } else {
+          const target = updatedList.find((item) => String(item.id) === String(id));
+          if (target) persistLocalProject({ ...target, _dirtyLocal: true });
+        }
       }
       return { ...prev, [colName]: updatedList };
     });

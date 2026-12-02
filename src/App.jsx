@@ -32,6 +32,7 @@ export const App = () => {
   const { user, login, logout } = useAuth();
   const { data, supabaseReady, pendingLocalSubmissions } = useData();
   const [activeMenu, setActiveMenu] = useState('dashboard');
+  const [preselectedProjectId, setPreselectedProjectId] = useState('');
   const [rescueOpen, setRescueOpen] = useState(false);
   const [rescueDismissed, setRescueDismissed] = useState(false);
 
@@ -95,6 +96,7 @@ export const App = () => {
           onLogin={(userData) => {
             login(userData);
             setActiveMenu('dashboard');
+            setPreselectedProjectId('');
             setRescueDismissed(false);
           }}
         />
@@ -116,6 +118,7 @@ export const App = () => {
         setActiveMenu={setActiveMenu}
         onLogout={() => {
           setRescueDismissed(false);
+          setPreselectedProjectId('');
           logout();
         }}
       >
@@ -142,6 +145,10 @@ export const App = () => {
                   {activeMenu === 'dashboard' && (
                     <StudentDashboard
                       setView={setActiveMenu}
+                      onSelectProject={(projectId) => {
+                        setPreselectedProjectId(projectId || '');
+                        setActiveMenu('upload');
+                      }}
                       onOpenRescue={() => {
                         setRescueDismissed(false);
                         setRescueOpen(true);
@@ -151,6 +158,8 @@ export const App = () => {
                   {activeMenu === 'upload' && (
                     <StudentUpload
                       setView={setActiveMenu}
+                      preselectedProjectId={preselectedProjectId}
+                      onConsumePreselected={() => setPreselectedProjectId('')}
                       onOpenRescue={() => {
                         setRescueDismissed(false);
                         setRescueOpen(true);

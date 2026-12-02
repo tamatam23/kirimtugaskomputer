@@ -79,8 +79,8 @@ export const TeacherProjects = () => {
 
     if (isLes) {
       return targetStudents.some((sid) => {
-        const student = data.users.find((u) => u.id === sid);
-        return student && student.classId === activeFolder;
+        const student = data.users.find((u) => String(u.id).trim() === String(sid).trim());
+        return student && String(student.classId).trim() === String(activeFolder).trim();
       });
     }
 
@@ -270,8 +270,8 @@ export const TeacherProjects = () => {
             const targets = getProjectTargetStudents(p);
             if (targets.length > 0) {
               return targets.some((sid) => {
-                const student = data.users.find((u) => u.id === sid);
-                return student && student.classId === c.id;
+                const student = data.users.find((u) => String(u.id).trim() === String(sid).trim());
+                return student && String(student.classId).trim() === String(c.id).trim();
               });
             }
             return (
@@ -424,6 +424,16 @@ export const TeacherProjects = () => {
 
                 {/* Footer Deadline & Close/Reopen */}
                 <div className="pt-3 border-t border-purple-100/60 space-y-2.5">
+                  {pTargetStudents.length > 0 && (
+                    <div className="flex items-center justify-between text-[11px] font-bold">
+                      <span className="text-amber-700">
+                        {p.status === 'aktif' ? 'Selalu tampil di anak les' : 'Ditutup untuk anak les'}
+                      </span>
+                      <span className="text-purple-700 bg-purple-50 px-2 py-0.5 rounded-full border border-purple-100">
+                        {data.submissions.filter((s) => String(s.projectId).trim() === String(p.id).trim()).length} karya
+                      </span>
+                    </div>
+                  )}
                   <KineticLine
                     as="div"
                     delay={0.08}
@@ -436,11 +446,17 @@ export const TeacherProjects = () => {
                   <Button
                     variant={p.status === 'aktif' ? 'outline' : 'secondary'}
                     className="w-full text-xs py-2 rounded-xl font-bold"
-                    onClick={() =>
-                      updateDocument('projects', p.id, {
-                        status: p.status === 'aktif' ? 'selesai' : 'aktif',
-                      })
-                    }
+                    onClick={async () => {
+                      const nextStatus = p.status === 'aktif' ? 'selesai' : 'aktif';
+                      await updateDocument('projects', p.id, {
+                        status: nextStatus,
+                      });
+                      showToast(
+                        nextStatus === 'selesai'
+                          ? 'Project ditutup! Siswa tidak bisa upload ke project ini lagi.'
+                          : 'Project dibuka kembali!'
+                      );
+                    }}
                   >
                     {p.status === 'aktif' ? 'Tutup Project' : 'Buka Kembali'}
                   </Button>

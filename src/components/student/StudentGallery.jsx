@@ -41,7 +41,7 @@ export const StudentGallery = () => {
   const [isGridMode, setIsGridMode] = useState(true);
 
   const myWorks = (data.submissions || [])
-    .filter((s) => String(s.studentId).trim() === String(user?.id).trim())
+    .filter((s) => String(s.studentId).trim().toLowerCase() === String(user?.id).trim().toLowerCase())
     .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
 
   const userClassObj = data.classes.find((c) => c.id === user?.classId);

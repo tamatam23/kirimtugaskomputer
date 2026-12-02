@@ -40,20 +40,33 @@ export const TeacherDashboard = ({ setView }) => {
   const totalProject = data.projects.length;
   const totalKarya = data.submissions.length;
   const activeProjects = data.projects.filter((p) => p.status === 'aktif');
-  const expectedSubmissions = activeProjects.reduce((total, p) => {
+  const belumKumpul = activeProjects.reduce((missingTotal, p) => {
     const targets = getProjectTargetStudents(p);
-    if (targets.length > 0) return total + targets.length;
-    if (!p.classId || p.classId === 'all' || (Array.isArray(p.classId) && (p.classId.includes('all') || p.classId.length === 0))) {
-      return total + totalSiswa;
+    let targetStudentIds = [];
+    if (targets.length > 0) {
+      targetStudentIds = targets.map((id) => String(id).trim().toLowerCase());
+    } else if (
+      !p.classId ||
+      p.classId === 'all' ||
+      (Array.isArray(p.classId) && (p.classId.includes('all') || p.classId.length === 0))
+    ) {
+      targetStudentIds = data.users
+        .filter((u) => u.role === 'siswa')
+        .map((u) => String(u.id).trim().toLowerCase());
+    } else {
+      const cids = (Array.isArray(p.classId) ? p.classId : [p.classId]).map((id) => String(id).trim());
+      targetStudentIds = data.users
+        .filter((u) => u.role === 'siswa' && cids.includes(String(u.classId).trim()))
+        .map((u) => String(u.id).trim().toLowerCase());
     }
-    const cids = Array.isArray(p.classId) ? p.classId : [p.classId];
-    const classStudentsCount = data.users.filter((u) => u.role === 'siswa' && cids.includes(u.classId)).length;
-    return total + classStudentsCount;
+    const submittedForProj = new Set(
+      data.submissions
+        .filter((s) => String(s.projectId).trim() === String(p.id).trim())
+        .map((s) => String(s.studentId).trim().toLowerCase())
+    );
+    const missingForProj = targetStudentIds.filter((sid) => !submittedForProj.has(sid)).length;
+    return missingTotal + missingForProj;
   }, 0);
-  const actualSubmissions = data.submissions.filter((s) =>
-    activeProjects.some((p) => p.id === s.projectId)
-  ).length;
-  const belumKumpul = Math.max(0, expectedSubmissions - actualSubmissions);
 
   const recentSubmissions = [...data.submissions]
     .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
