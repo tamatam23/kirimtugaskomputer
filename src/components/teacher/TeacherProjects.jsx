@@ -56,10 +56,6 @@ export const TeacherProjects = () => {
     .filter((c) => c.name && !c.name.startsWith('{'))
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  const lesProjectsCount = data.projects.filter(
-    (p) => getProjectTargetStudents(p).length > 0
-  ).length;
-
   // Urutan project: Project yang baru diinput selalu di posisi PALING AWAL
   const sortedProjects = [...data.projects].sort((a, b) => {
     const timeA = new Date(a.createdAt || a.id || 0).getTime();
@@ -75,7 +71,6 @@ export const TeacherProjects = () => {
     const isLes = targetStudents.length > 0;
 
     if (activeFolder === 'all') return true;
-    if (activeFolder === 'les') return isLes;
 
     if (isLes) {
       return targetStudents.some((sid) => {
@@ -251,19 +246,6 @@ export const TeacherProjects = () => {
         >
           <FolderKanban size={17} /> Semua Project ({data.projects.length})
         </button>
-
-        {lesProjectsCount > 0 && (
-          <button
-            onClick={() => setActiveFolder('les')}
-            className={`px-5 py-3 rounded-2xl font-black text-xs sm:text-sm transition-all flex items-center gap-2 shadow-sm ${
-              activeFolder === 'les'
-                ? 'bg-gradient-to-r from-amber-600 to-orange-600 text-white shadow-md shadow-amber-500/30'
-                : 'bg-white/85 text-amber-800 hover:text-amber-900 hover:bg-white border border-amber-200'
-            }`}
-          >
-            <Users size={17} /> Khusus / Les ({lesProjectsCount})
-          </button>
-        )}
 
         {uniqueClasses.map((c) => {
           const count = data.projects.filter((p) => {
